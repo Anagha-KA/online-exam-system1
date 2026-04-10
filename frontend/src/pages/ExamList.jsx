@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { apiClient, withAuth } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 
-export default function ExamList({ refreshToken = 0 }) {
+export default function ExamList({ refreshToken = 0, compact = false }) {
   const { session } = useAuth();
   const token = session.token;
   const [exams, setExams] = useState([]);
@@ -21,6 +21,35 @@ export default function ExamList({ refreshToken = 0 }) {
   useEffect(() => {
     load();
   }, [refreshToken]);
+
+  if (compact) {
+    return (
+      <div className="card compact-side-card">
+        <h3>Exam List</h3>
+        <p className="muted">Recently created exams.</p>
+        {error && <div className="error">{error}</div>}
+        {exams.length === 0 ? (
+          <div className="selection-empty">No exams created yet.</div>
+        ) : (
+          <div className="compact-list">
+            {exams.slice(0, 6).map((e) => (
+              <div key={e.id} className="compact-item">
+                <div className="compact-item-row">
+                  <div className="compact-item-title">{e.examName || e.title}</div>
+                  <span className="compact-pill">{e.durationMinutes} min</span>
+                </div>
+                <div className="compact-item-meta">
+                  <span>{e.subject || "General"}</span>
+                  <span>{e.totalQuestions || e.questionIds?.length || 0} questions</span>
+                  <span>{e.totalMarks || 0} marks</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="card">

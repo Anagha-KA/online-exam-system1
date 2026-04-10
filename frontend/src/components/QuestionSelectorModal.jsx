@@ -5,8 +5,8 @@ import { DIFFICULTY_OPTIONS } from "../pages/questionBankData";
 export default function QuestionSelectorModal({
   open,
   token,
-  moduleId,
-  topicId,
+  moduleIds,
+  topicIds,
   selectedIds,
   onClose,
   onConfirm
@@ -16,11 +16,15 @@ export default function QuestionSelectorModal({
   const [modules, setModules] = useState([]);
   const [topics, setTopics] = useState([]);
   const [filters, setFilters] = useState({
-    moduleId: "",
-    topicId: "",
+    moduleIds: [],
+    topicIds: [],
     difficulty: "",
     type: ""
   });
+
+  function collectValues(event) {
+    return Array.from(event.target.selectedOptions).map((option) => option.value);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -28,31 +32,41 @@ export default function QuestionSelectorModal({
   }, [open, token]);
 
   useEffect(() => {
-    if (!filters.moduleId) {
+    if (!filters.moduleIds.length) {
       setTopics([]);
       return;
     }
     apiClient
-      .get("/topics", { ...withAuth(token), params: { moduleId: filters.moduleId } })
+      .get("/topics", { ...withAuth(token), params: { moduleIds: filters.moduleIds.join(",") } })
       .then((res) => setTopics(res.data || []));
-  }, [filters.moduleId, token]);
+  }, [filters.moduleIds, token]);
 
   useEffect(() => {
     if (!open) return;
+    if (!filters.moduleIds.length) {
+      setQuestions([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    const selectedModuleNames = modules
+      .filter((item) => filters.moduleIds.includes(item._id))
+      .map((item) => item.name);
+    const selectedTopicNames = topics
+      .filter((item) => filters.topicIds.includes(item._id))
+      .map((item) => item.name);
     apiClient
-      .get("/questions", {
-        ...withAuth(token),
-        params: {
-          moduleId: filters.moduleId || undefined,
-          topicId: filters.topicId || undefined,
-          difficulty: filters.difficulty || undefined,
-          type: filters.type || undefined
-        }
-      })
+      .post("/questions/filter", {
+        modules: selectedModuleNames,
+        topics: selectedTopicNames,
+        difficulty: filters.difficulty ? [filters.difficulty] : [],
+        type: filters.type || "",
+        moduleIds: filters.moduleIds,
+        topicIds: filters.topicIds
+      }, withAuth(token))
       .then((res) => setQuestions(res.data || []))
       .finally(() => setLoading(false));
-  }, [open, token, filters]);
+  }, [open, token, filters, modules, topics]);
 
   const [localSelected, setLocalSelected] = useState([]);
 
@@ -61,17 +75,26 @@ export default function QuestionSelectorModal({
     if (open) {
       setFilters((prev) => ({
         ...prev,
-        moduleId: moduleId || "",
-        topicId: topicId || ""
+        moduleIds: moduleIds || [],
+        topicIds: topicIds || []
       }));
     }
-  }, [selectedIds, open, moduleId, topicId]);
+  }, [selectedIds, open, moduleIds, topicIds]);
 
   const totalMarks = useMemo(() => {
     return questions
       .filter((q) => localSelected.includes(q.id))
       .reduce((sum, q) => sum + (q.marks || 0), 0);
   }, [questions, localSelected]);
+
+  const groupedQuestions = useMemo(() => {
+    return questions.reduce((acc, question) => {
+      const key = question.subject || "General";
+      if (!acc[key]) acc[key] = [];
+      acc[key].push(question);
+      return acc;
+    }, {});
+  }, [questions]);
 
   if (!open) return null;
 
@@ -88,30 +111,35 @@ export default function QuestionSelectorModal({
         <div className="modal-body">
           <div className="row-actions">
             <div>
-              <label>Module</label>
+              <label>Modules</label>
               <select
-                value={filters.moduleId}
-                onChange={(e) => setFilters({ ...filters, moduleId: e.target.value, topicId: "" })}
+                className="multi-select"
+                multiple
+                size={Math.min(Math.max(modules.length, 3), 6)}
+                value={filters.moduleIds}
+                onChange={(e) => setFilters({ ...filters, moduleIds: collectValues(e), topicIds: [] })}
               >
-                <option value="">All Modules</option>
                 {modules.map((m) => (
                   <option key={m._id} value={m._id}>{m.name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label>Topic</label>
+              <label>Topics</label>
               <select
-                value={filters.topicId}
-                onChange={(e) => setFilters({ ...filters, topicId: e.target.value })}
+                className="multi-select"
+                multiple
+                size={Math.min(Math.max(topics.length, 3), 6)}
+                value={filters.topicIds}
+                onChange={(e) => setFilters({ ...filters, topicIds: collectValues(e) })}
               >
-                <option value="">All Topics</option>
                 {topics.map((t) => (
                   <option key={t._id} value={t._id}>{t.name}</option>
                 ))}
               </select>
             </div>
           </div>
+          <p className="muted">Select one or more modules. Leave topics empty to browse all questions from those modules.</p>
 
           <div className="row-actions">
             <div>
@@ -140,7 +168,6 @@ export default function QuestionSelectorModal({
                 <option value="MATCH">MATCH</option>
                 <option value="DRAG_DROP">DRAG_DROP</option>
                 <option value="TRUE_FALSE">TRUE_FALSE</option>
-                <option value="LOGICAL_REASONING">LOGICAL_REASONING</option>
               </select>
             </div>
           </div>
@@ -163,32 +190,44 @@ export default function QuestionSelectorModal({
                     <td colSpan="6" className="empty-cell">Loading...</td>
                   </tr>
                 )}
-                {!loading && questions.length === 0 && (
+                {!loading && !filters.moduleIds.length && (
+                  <tr>
+                    <td colSpan="6" className="empty-cell">Please select at least one module.</td>
+                  </tr>
+                )}
+                {!loading && !!filters.moduleIds.length && questions.length === 0 && (
                   <tr>
                     <td colSpan="6" className="empty-cell">No questions found.</td>
                   </tr>
                 )}
-                {!loading && questions.map((q) => (
-                  <tr key={q.id}>
-                    <td>
-                      <input
-                        type="checkbox"
-                        checked={localSelected.includes(q.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setLocalSelected([...localSelected, q.id]);
-                          } else {
-                            setLocalSelected(localSelected.filter((id) => id !== q.id));
-                          }
-                        }}
-                      />
-                    </td>
-                    <td>{q.text}</td>
-                    <td>{q.subject}</td>
-                    <td>{q.topic}</td>
-                    <td>{q.difficulty}</td>
-                    <td>{q.marks}</td>
-                  </tr>
+                {!loading && Object.entries(groupedQuestions).flatMap(([moduleName, moduleQuestions]) => (
+                  [
+                    <tr key={`group-${moduleName}`} className="group-row">
+                      <td colSpan="6"><strong>{moduleName}</strong></td>
+                    </tr>,
+                    ...moduleQuestions.map((q) => (
+                      <tr key={q.id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={localSelected.includes(q.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setLocalSelected([...localSelected, q.id]);
+                              } else {
+                                setLocalSelected(localSelected.filter((id) => id !== q.id));
+                              }
+                            }}
+                          />
+                        </td>
+                        <td>{q.text}</td>
+                        <td>{q.subject}</td>
+                        <td>{q.topic}</td>
+                        <td>{q.difficulty}</td>
+                        <td>{q.marks}</td>
+                      </tr>
+                    ))
+                  ]
                 ))}
               </tbody>
             </table>

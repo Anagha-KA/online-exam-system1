@@ -1,5 +1,11 @@
 import { Topic } from "../models/Topic.js";
 
+function parseIdList(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.flatMap((item) => String(item).split(",")).map((v) => v.trim()).filter(Boolean);
+  return String(value).split(",").map((v) => v.trim()).filter(Boolean);
+}
+
 export async function createTopic(req, res) {
   const name = (req.body?.name || "").trim();
   const moduleId = req.body?.moduleId;
@@ -13,8 +19,9 @@ export async function createTopic(req, res) {
 }
 
 export async function listTopics(req, res) {
-  const { moduleId } = req.query;
-  const topics = await Topic.find(moduleId ? { moduleId } : {}).sort({ name: 1 }).lean();
+  const moduleIds = parseIdList(req.query.moduleIds || req.query.moduleId);
+  const filter = moduleIds.length ? { moduleId: { $in: moduleIds } } : {};
+  const topics = await Topic.find(filter).sort({ name: 1 }).lean();
   res.json(topics);
 }
 

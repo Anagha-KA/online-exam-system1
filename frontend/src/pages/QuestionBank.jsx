@@ -18,10 +18,11 @@ export default function QuestionBank() {
   const token = session.token;
   const [questions, setQuestions] = useState([]);
   const [modules, setModules] = useState([]);
-  const [topics, setTopics] = useState([]);
+  const [formTopics, setFormTopics] = useState([]);
+  const [filterTopics, setFilterTopics] = useState([]);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState({ difficulty: "", type: "" });
+  const [filters, setFilters] = useState({ moduleIds: [], topicIds: [], difficulty: "", type: "" });
   const [modalMode, setModalMode] = useState(null); // add | edit | preview
   const [activeQuestion, setActiveQuestion] = useState(null);
   const [form, setForm] = useState({
@@ -65,12 +66,12 @@ export default function QuestionBank() {
 
   useEffect(() => {
     if (!form.moduleId) {
-      setTopics([]);
+      setFormTopics([]);
       return;
     }
 
     apiClient.get("/topics", { ...withAuth(token), params: { moduleId: form.moduleId } })
-      .then((res) => setTopics(res.data || []))
+      .then((res) => setFormTopics(res.data || []))
       .catch((err) => setError(err.response?.data?.message || err.message));
   }, [form.moduleId, token]);
 
@@ -85,24 +86,33 @@ export default function QuestionBank() {
   }, [modules, form.moduleId]);
 
   useEffect(() => {
-    if (!topics.length) {
+    if (!formTopics.length) {
       setForm((prev) => ({ ...prev, topicId: "", topic: "" }));
       return;
     }
 
-    const hasSelectedTopic = topics.some((t) => t._id === form.topicId);
+    const hasSelectedTopic = formTopics.some((t) => t._id === form.topicId);
     if (hasSelectedTopic) return;
 
-    const firstTopic = topics[0];
+    const firstTopic = formTopics[0];
     setForm((prev) => ({
       ...prev,
       topicId: firstTopic?._id || "",
       topic: firstTopic?.name || ""
     }));
-  }, [topics, form.topicId]);
+  }, [formTopics, form.topicId]);
 
   const filteredQuestions = useMemo(() => {
     return questions.filter((q) => {
+      const matchesModules = filters.moduleIds.length
+        ? filters.moduleIds.includes(q.moduleId) || modules.some((m) => filters.moduleIds.includes(m._id) && m.name === q.subject)
+        : true;
+      const selectedTopicNames = filterTopics
+        .filter((t) => filters.topicIds.includes(t._id))
+        .map((t) => t.name);
+      const matchesTopics = filters.topicIds.length
+        ? filters.topicIds.includes(q.topicId) || selectedTopicNames.includes(q.topic)
+        : true;
       const matchesSearch = search
         ? `${q.text || q.question_text || ""} ${q.subject || ""} ${q.topic || ""}`
             .toLowerCase()
@@ -110,15 +120,30 @@ export default function QuestionBank() {
         : true;
       const matchesDifficulty = filters.difficulty ? q.difficulty === filters.difficulty : true;
       const matchesType = filters.type ? q.type === filters.type : true;
-      return matchesSearch && matchesDifficulty && matchesType;
+      return matchesModules && matchesTopics && matchesSearch && matchesDifficulty && matchesType;
     });
-  }, [questions, search, filters]);
+  }, [questions, search, filters, modules, filterTopics]);
+
+  useEffect(() => {
+    if (!filters.moduleIds.length) {
+      setFilterTopics([]);
+      if (filters.topicIds.length) {
+        setFilters((prev) => ({ ...prev, topicIds: [] }));
+      }
+      return;
+    }
+
+    apiClient
+      .get("/topics", { ...withAuth(token), params: { moduleIds: filters.moduleIds.join(",") } })
+      .then((res) => setFilterTopics(res.data || []))
+      .catch((err) => setError(err.response?.data?.message || err.message));
+  }, [filters.moduleIds, filters.topicIds.length, token]);
 
 
   function openAddModal() {
     setActiveQuestion(null);
     const firstModule = modules.find((m) => m._id === form.moduleId) || modules[0];
-    const availableTopics = firstModule?._id === form.moduleId ? topics : [];
+    const availableTopics = firstModule?._id === form.moduleId ? formTopics : [];
     const firstTopic = availableTopics[0];
     setForm({
       text: "",
@@ -221,7 +246,7 @@ export default function QuestionBank() {
     if (!form.topicId || !form.topic) return "Topic is required";
     if (!form.marks || Number.isNaN(Number(form.marks))) return "Marks must be numeric";
 
-    if (form.type === "MCQ" || form.type === "LOGICAL_REASONING") {
+    if (form.type === "MCQ") {
       const options = form.options.map((o) => o.trim()).filter(Boolean);
       if (options.length < 2) return "MCQ must have at least 2 options";
       if (!form.correctAnswer) return "Correct answer is required";
@@ -284,7 +309,7 @@ export default function QuestionBank() {
       explanation: form.explanation
     };
 
-    if (form.type === "MCQ" || form.type === "LOGICAL_REASONING") {
+    if (form.type === "MCQ") {
       payload = { ...payload, correctAnswer: form.correctAnswer };
     }
 
@@ -360,10 +385,24 @@ export default function QuestionBank() {
 
   async function applyFilters() {
     try {
-      const params = new URLSearchParams();
-      if (filters.difficulty) params.append("difficulty", filters.difficulty);
-      if (filters.type) params.append("type", filters.type);
-      const res = await apiClient.get(`/questions/filter?${params.toString()}`, withAuth(token));
+      if (!filters.moduleIds.length) {
+        setError("Please select at least one module");
+        return;
+      }
+      const selectedModuleNames = modules
+        .filter((item) => filters.moduleIds.includes(item._id))
+        .map((item) => item.name);
+      const selectedTopicNames = filterTopics
+        .filter((item) => filters.topicIds.includes(item._id))
+        .map((item) => item.name);
+      const res = await apiClient.post("/questions/filter", {
+        modules: selectedModuleNames,
+        topics: selectedTopicNames,
+        difficulty: filters.difficulty ? [filters.difficulty] : [],
+        type: filters.type || "",
+        moduleIds: filters.moduleIds,
+        topicIds: filters.topicIds
+      }, withAuth(token));
       setQuestions(res.data || []);
     } catch (err) {
       setError(err.response?.data?.message || err.message);
@@ -371,9 +410,13 @@ export default function QuestionBank() {
   }
 
   async function resetFilters() {
-    setFilters({ difficulty: "", type: "" });
+    setFilters({ moduleIds: [], topicIds: [], difficulty: "", type: "" });
     setSearch("");
     load();
+  }
+
+  function collectValues(event) {
+    return Array.from(event.target.selectedOptions).map((option) => option.value);
   }
 
   return (
@@ -406,9 +449,74 @@ export default function QuestionBank() {
             </Link>
           ))}
         </div>
-        <p className="muted">Select a module to manage its topics and add questions.</p>
+        <p className="muted">Manage and organize questions by modules and topics. Selecting multiple modules allows you to build more comprehensive exams.</p>
 
         <div className="filter-controls">
+          <div className="question-bank-filter-block">
+            <div className="selection-toolbar">
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setFilters((prev) => ({
+                  ...prev,
+                  moduleIds: prev.moduleIds.length === modules.length ? [] : modules.map((item) => item._id),
+                  topicIds: []
+                }))}
+              >
+                {filters.moduleIds.length === modules.length ? "Clear Modules" : "Select All Modules"}
+              </button>
+              {!!filters.moduleIds.length && (
+                <div className="selection-chips">
+                  {modules
+                    .filter((item) => filters.moduleIds.includes(item._id))
+                    .map((item) => (
+                      <button
+                        key={item._id}
+                        type="button"
+                        className="selection-chip"
+                        onClick={() => setFilters((prev) => ({
+                          ...prev,
+                          moduleIds: prev.moduleIds.filter((id) => id !== item._id),
+                          topicIds: []
+                        }))}
+                      >
+                        {item.name} ×
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+            <div className="row-actions">
+              <div>
+                <label>Modules</label>
+                <select
+                  className="multi-select"
+                  multiple
+                  size={Math.min(Math.max(modules.length, 3), 6)}
+                  value={filters.moduleIds}
+                  onChange={(e) => setFilters((prev) => ({
+                    ...prev,
+                    moduleIds: collectValues(e),
+                    topicIds: []
+                  }))}
+                >
+                  {modules.map((m) => <option key={m._id} value={m._id}>{m.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label>Topics</label>
+                <select
+                  className="multi-select"
+                  multiple
+                  size={Math.min(Math.max(filterTopics.length, 3), 6)}
+                  value={filters.topicIds}
+                  onChange={(e) => setFilters((prev) => ({ ...prev, topicIds: collectValues(e) }))}
+                >
+                  {filterTopics.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
           <select value={filters.difficulty} onChange={(e) => setFilters({ ...filters, difficulty: e.target.value })}>
             <option value="">All Difficulty</option>
             {DIFFICULTY_OPTIONS.map((d) => (
@@ -529,7 +637,7 @@ export default function QuestionBank() {
                       <select
                         value={form.topicId}
                         onChange={(e) => {
-                          const nextTopic = topics.find((t) => t._id === e.target.value);
+                          const nextTopic = formTopics.find((t) => t._id === e.target.value);
                           setForm({
                             ...form,
                             topicId: nextTopic?._id || "",
@@ -538,7 +646,7 @@ export default function QuestionBank() {
                         }}
                       >
                         <option value="">Select topic</option>
-                        {topics.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}
+                        {formTopics.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}
                       </select>
                     </div>
                   </div>
@@ -572,66 +680,6 @@ export default function QuestionBank() {
                     ))}
                   </div>
                   <p className="hint">{TYPE_HELP[form.type]}</p>
-                  <div className="row-actions">
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "MCQ",
-                        options: ["Option A", "Option B", "Option C", "Option D"],
-                        correctAnswer: "Option A"
-                      }))}
-                    >
-                      MCQ Template
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "MSQ",
-                        options: ["Option A", "Option B", "Option C", "Option D"],
-                        msqCorrect: ["Option A"]
-                      }))}
-                    >
-                      MSQ Template
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "TRUE_FALSE",
-                        options: ["True", "False"],
-                        correctAnswer: "True"
-                      }))}
-                    >
-                      True/False
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "MATCH",
-                        pairText: "Left 1|Right 1\nLeft 2|Right 2"
-                      }))}
-                    >
-                      Match Template
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "DRAG_DROP",
-                        dragOrderText: "Step 1\nStep 2\nStep 3"
-                      }))}
-                    >
-                      Drag/Drop Template
-                    </button>
-                  </div>
                 </div>
 
                 <div className="form-step">
@@ -668,7 +716,7 @@ export default function QuestionBank() {
                   <>
                     <label>Correct Answers</label>
                     <div className="checkbox-list">
-                      {form.options.filter(Boolean).map((o) => (
+                      {form.options.map((o) => o.trim()).filter(Boolean).map((o) => (
                         <label key={o}>
                           <input
                             type="checkbox"
@@ -684,6 +732,9 @@ export default function QuestionBank() {
                         </label>
                       ))}
                     </div>
+                    {form.options.map((o) => o.trim()).filter(Boolean).length === 0 && (
+                      <p className="muted">Add the answer options above, then select one or more correct answers here.</p>
+                    )}
                   </>
                 )}
 

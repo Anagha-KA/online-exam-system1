@@ -24,6 +24,8 @@ npm run dev
 
 Backend URL: `http://localhost:5000`
 
+Create `backend/.env` from `backend/.env.example` before starting the backend.
+
 Default admin credentials:
 - Email: `admin@exam.com`
 - Password: `admin123`
@@ -36,6 +38,31 @@ npm run dev
 ```
 
 Frontend URL: `http://localhost:5173`
+
+## Team Setup
+- This project now uses MongoDB Atlas. All teammates must point `backend/.env` to the same Atlas database if they want to see the same modules, topics, questions, and exams.
+- Do not commit `backend/.env` to GitHub. Share the values separately and let each teammate create their own local `.env`.
+- Recommended shared backend env values:
+
+```env
+MONGO_URI=mongodb+srv://USERNAME:PASSWORD@cluster0.example.mongodb.net/online_exam?retryWrites=true&w=majority&appName=Cluster0
+PORT=5000
+JWT_SECRET=replace_with_a_shared_team_secret
+```
+
+- Atlas checklist for teammates:
+- Add the teammate IP in Atlas Network Access, or use `0.0.0.0/0` only for temporary development.
+- Confirm everyone is using the same database name, such as `online_exam`.
+- Import question CSV files after creating the matching module and topic in the shared database.
+
+## Importing CSV Questions
+Run imports from the `backend` folder:
+
+```bash
+npm run import:csv -- ./src/imports/aptitude/profit-and-loss-25.csv
+```
+
+Repeat for any other CSV in `backend/src/imports/`.
 
 ## Main APIs
 - `POST /api/auth/register`

@@ -1,5 +1,42 @@
-export default function ExamPreview({ questions }) {
+export default function ExamPreview({ questions, compact = false }) {
   const totalMarks = questions.reduce((sum, q) => sum + (q.marks || 0), 0);
+
+  if (compact) {
+    return (
+      <div className="card compact-side-card">
+        <div className="table-header compact-card-head">
+          <div>
+            <h3>Exam Preview</h3>
+            <p className="muted">Review selected questions before saving.</p>
+          </div>
+          <div className="pill-count">
+            {questions.length} Questions | {totalMarks} Marks
+          </div>
+        </div>
+
+        {questions.length === 0 ? (
+          <div className="selection-empty">No questions selected yet.</div>
+        ) : (
+          <div className="compact-list">
+            {questions.slice(0, 5).map((q) => (
+              <div key={q.id} className="compact-item">
+                <div className="compact-item-title">{q.text}</div>
+                <div className="compact-item-meta">
+                  <span>{q.subject}</span>
+                  <span>{q.topic}</span>
+                  <span>{q.difficulty}</span>
+                  <span>{q.marks} mark{q.marks === 1 ? "" : "s"}</span>
+                </div>
+              </div>
+            ))}
+            {questions.length > 5 && (
+              <div className="muted compact-footnote">Showing 5 of {questions.length} selected questions.</div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="card">

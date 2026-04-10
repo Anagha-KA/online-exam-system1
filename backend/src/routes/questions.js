@@ -4,6 +4,7 @@ import {
   listQuestions,
   searchQuestions,
   filterQuestions,
+  filterQuestionsAdvanced,
   createQuestion,
   updateQuestion,
   deleteQuestion,
@@ -17,6 +18,7 @@ router.use(auth("admin"));
 router.get("/", listQuestions);
 router.get("/search", searchQuestions);
 router.get("/filter", filterQuestions);
+router.post("/filter", filterQuestionsAdvanced);
 router.post("/", createQuestion);
 router.post("/bulk-csv", uploadCsv);
 router.put("/:id", updateQuestion);

@@ -3,7 +3,6 @@ export const TYPE_OPTIONS = [
   { label: "Multiple Select", value: "MSQ" },
   { label: "Fill in the Blank", value: "FILL_BLANK" },
   { label: "Integer Type", value: "INTEGER" },
-  { label: "Logical Reasoning", value: "LOGICAL_REASONING" },
   { label: "Matching", value: "MATCH" },
   { label: "Drag and Drop", value: "DRAG_DROP" },
   { label: "True / False", value: "TRUE_FALSE" }
@@ -16,7 +15,6 @@ export const TYPE_HELP = {
   MSQ: "More than one correct option allowed.",
   FILL_BLANK: "Student types the correct text.",
   INTEGER: "Student types an integer number.",
-  LOGICAL_REASONING: "Logical reasoning (paper folding / output prediction).",
   MATCH: "Left items matched to right items.",
   DRAG_DROP: "Student arranges items in correct order.",
   TRUE_FALSE: "Student chooses True or False."

@@ -227,7 +227,7 @@ export default function ModuleQuestionBank() {
     if (!form.topicId || !form.topic) return "Topic is required";
     if (!form.marks || Number.isNaN(Number(form.marks))) return "Marks must be numeric";
 
-    if (form.type === "MCQ" || form.type === "LOGICAL_REASONING") {
+    if (form.type === "MCQ") {
       const options = form.options.map((o) => o.trim()).filter(Boolean);
       if (options.length < 2) return "MCQ must have at least 2 options";
       if (!form.correctAnswer) return "Correct answer is required";
@@ -290,7 +290,7 @@ export default function ModuleQuestionBank() {
       explanation: form.explanation
     };
 
-    if (form.type === "MCQ" || form.type === "LOGICAL_REASONING") {
+    if (form.type === "MCQ") {
       payload = { ...payload, correctAnswer: form.correctAnswer };
     }
 
@@ -566,66 +566,6 @@ export default function ModuleQuestionBank() {
                     ))}
                   </div>
                   <p className="hint">{TYPE_HELP[form.type]}</p>
-                  <div className="row-actions">
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "MCQ",
-                        options: ["Option A", "Option B", "Option C", "Option D"],
-                        correctAnswer: "Option A"
-                      }))}
-                    >
-                      MCQ Template
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "MSQ",
-                        options: ["Option A", "Option B", "Option C", "Option D"],
-                        msqCorrect: ["Option A"]
-                      }))}
-                    >
-                      MSQ Template
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "TRUE_FALSE",
-                        options: ["True", "False"],
-                        correctAnswer: "True"
-                      }))}
-                    >
-                      True/False
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "MATCH",
-                        pairText: "Left 1|Right 1\nLeft 2|Right 2"
-                      }))}
-                    >
-                      Match Template
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        type: "DRAG_DROP",
-                        dragOrderText: "Step 1\nStep 2\nStep 3"
-                      }))}
-                    >
-                      Drag/Drop Template
-                    </button>
-                  </div>
                 </div>
 
                 <div className="form-step">
@@ -662,7 +602,7 @@ export default function ModuleQuestionBank() {
                   <>
                     <label>Correct Answers</label>
                     <div className="checkbox-list">
-                      {form.options.filter(Boolean).map((o) => (
+                      {form.options.map((o) => o.trim()).filter(Boolean).map((o) => (
                         <label key={o}>
                           <input
                             type="checkbox"
@@ -678,6 +618,9 @@ export default function ModuleQuestionBank() {
                         </label>
                       ))}
                     </div>
+                    {form.options.map((o) => o.trim()).filter(Boolean).length === 0 && (
+                      <p className="muted">Add the answer options above, then select one or more correct answers here.</p>
+                    )}
                   </>
                 )}
 

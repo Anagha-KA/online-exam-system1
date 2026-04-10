@@ -76,21 +76,107 @@ function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function parseIdList(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.flatMap((item) => String(item).split(",")).map((v) => v.trim()).filter(Boolean);
+  return String(value).split(",").map((v) => v.trim()).filter(Boolean);
+}
+
+function parseNameList(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
+  return String(value).split(",").map((v) => v.trim()).filter(Boolean);
+}
+
+async function buildQuestionFilter({
+  module,
+  topic,
+  modules = [],
+  topics = [],
+  difficulty,
+  difficulties = [],
+  type,
+  moduleIds = [],
+  topicIds = [],
+  subTopicIds = []
+}) {
+  const normalizedDifficulties = difficulties.length
+    ? difficulties
+    : parseNameList(difficulty);
+
+  const filter = {
+    ...(normalizedDifficulties.length ? { difficulty: { $in: normalizedDifficulties } } : {}),
+    ...(type ? { type } : {})
+  };
+  const groups = [];
+
+  const moduleNamesFromRequest = parseNameList(modules.length ? modules : module);
+  if (moduleIds.length || moduleNamesFromRequest.length) {
+    const modules = await Module.find({ _id: { $in: moduleIds } }).lean();
+    const moduleNames = [...new Set([
+      ...modules.map((item) => item.name).filter(Boolean),
+      ...moduleNamesFromRequest
+    ])];
+    const moduleGroup = [];
+    if (moduleIds.length) {
+      moduleGroup.push({ moduleId: { $in: moduleIds } });
+    }
+    if (moduleNames.length) {
+      moduleGroup.push({ subject: { $in: moduleNames } });
+    }
+    groups.push({ $or: moduleGroup });
+  }
+
+  const topicNamesFromRequest = parseNameList(topics.length ? topics : topic);
+  if (topicIds.length || topicNamesFromRequest.length) {
+    const topics = await Topic.find({ _id: { $in: topicIds } }).lean();
+    const topicNames = [...new Set([
+      ...topics.map((item) => item.name).filter(Boolean),
+      ...topicNamesFromRequest
+    ])];
+    const topicGroup = [];
+    if (topicIds.length) {
+      topicGroup.push({ topicId: { $in: topicIds } });
+    }
+    if (topicNames.length) {
+      topicGroup.push({ topic: { $in: topicNames } });
+    }
+    groups.push({ $or: topicGroup });
+  }
+
+  if (subTopicIds.length) {
+    filter.subTopicId = { $in: subTopicIds };
+  }
+
+  if (groups.length === 1) {
+    Object.assign(filter, groups[0]);
+  } else if (groups.length > 1) {
+    filter.$and = groups;
+  }
+
+  return filter;
+}
+
 export function listQuestions(req, res) {
-  const { module, topic, difficulty, type, ids, moduleId, topicId, subTopicId } = req.query;
+  const { module, topic, difficulty, type, ids } = req.query;
   if (ids) {
     const list = ids.split(",").map((v) => v.trim()).filter(Boolean);
     return Question.find({ id: { $in: list } }).lean().then((questions) => res.json(questions));
   }
-  Question.find({
-    ...(moduleId ? { moduleId } : {}),
-    ...(topicId ? { topicId } : {}),
-    ...(subTopicId ? { subTopicId } : {}),
-    ...(module ? { subject: module } : {}),
-    ...(topic ? { topic } : {}),
-    ...(difficulty ? { difficulty } : {}),
-    ...(type ? { type } : {})
-  }).lean().then((questions) => res.json(questions));
+  const moduleIds = parseIdList(req.query.moduleIds || req.query.moduleId);
+  const topicIds = parseIdList(req.query.topicIds || req.query.topicId);
+  const subTopicIds = parseIdList(req.query.subTopicIds || req.query.subTopicId);
+  buildQuestionFilter({
+    module,
+    topic,
+    difficulty,
+    type,
+    moduleIds,
+    topicIds,
+    subTopicIds
+  })
+    .then((filter) => Question.find(filter).lean())
+    .then((questions) => res.json(questions));
 }
 
 export function searchQuestions(req, res) {
@@ -113,6 +199,30 @@ export function filterQuestions(req, res) {
     ...(difficulty ? { difficulty } : {}),
     ...(type ? { type } : {})
   }).lean().then((result) => res.json(result));
+}
+
+export function filterQuestionsAdvanced(req, res) {
+  const modules = parseNameList(req.body?.modules);
+  const topics = parseNameList(req.body?.topics);
+  const difficulties = parseNameList(req.body?.difficulty);
+  const moduleIds = parseIdList(req.body?.moduleIds);
+  const topicIds = parseIdList(req.body?.topicIds);
+
+  if (!modules.length && !moduleIds.length) {
+    return res.status(400).json({ message: "Please select at least one module" });
+  }
+
+  buildQuestionFilter({
+    modules,
+    topics,
+    difficulties,
+    type: req.body?.type || "",
+    moduleIds,
+    topicIds
+  })
+    .then((filter) => Question.find(filter).lean())
+    .then((questions) => res.json(questions))
+    .catch((err) => res.status(500).json({ message: err.message }));
 }
 
 export function createQuestion(req, res) {

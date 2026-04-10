@@ -4,6 +4,13 @@ import { Exam } from "../models/Exam.js";
 import { Question } from "../models/Question.js";
 import { Result } from "../models/Result.js";
 import { Module } from "../models/Module.js";
+import { Topic } from "../models/Topic.js";
+
+function parseIdList(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.flatMap((item) => String(item).split(",")).map((v) => v.trim()).filter(Boolean);
+  return String(value).split(",").map((v) => v.trim()).filter(Boolean);
+}
 
 function normalizeExamBody(body) {
   return {
@@ -55,7 +62,53 @@ function shuffle(array) {
   return [...array].sort(() => Math.random() - 0.5);
 }
 
-async function pickQuestionsByCounts({ subject, topic, counts, moduleId, topicId, subTopicId }) {
+async function buildQuestionPoolFilter({ subject, topic, moduleIds = [], topicIds = [], subTopicId, difficulty }) {
+  const filter = { difficulty };
+  const clauses = [];
+
+  if (moduleIds.length) {
+    clauses.push({ moduleId: { $in: moduleIds } });
+    const modules = await Module.find({ _id: { $in: moduleIds } }).lean();
+    const moduleNames = modules.map((item) => item.name).filter(Boolean);
+    if (moduleNames.length) {
+      clauses.push({ subject: { $in: moduleNames } });
+    }
+  } else if (subject) {
+    filter.subject = subject;
+  }
+
+  if (topicIds.length) {
+    clauses.push({ topicId: { $in: topicIds } });
+    const topics = await Topic.find({ _id: { $in: topicIds } }).lean();
+    const topicNames = topics.map((item) => item.name).filter(Boolean);
+    if (topicNames.length) {
+      clauses.push({ topic: { $in: topicNames } });
+    }
+  } else if (topic) {
+    filter.topic = topic;
+  }
+
+  if (subTopicId) {
+    filter.subTopicId = subTopicId;
+  }
+
+  if (clauses.length === 1) {
+    Object.assign(filter, clauses[0]);
+  } else if (clauses.length > 1) {
+    filter.$and = [
+      {
+        $or: clauses.filter((clause) => "moduleId" in clause || "subject" in clause)
+      },
+      {
+        $or: clauses.filter((clause) => "topicId" in clause || "topic" in clause)
+      }
+    ].filter((group) => group.$or.length);
+  }
+
+  return filter;
+}
+
+async function pickQuestionsByCounts({ subject, topic, counts, moduleIds = [], topicIds = [], subTopicId }) {
   const difficulties = Object.entries(counts || {}).filter(([, count]) => Number(count) > 0);
   if (difficulties.length === 0) {
     return { error: "selection rules must include at least one difficulty count" };
@@ -64,14 +117,15 @@ async function pickQuestionsByCounts({ subject, topic, counts, moduleId, topicId
   const picked = [];
   for (const [level, countRaw] of difficulties) {
     const count = Number(countRaw);
-    const pool = await Question.find({
-      ...(moduleId ? { moduleId } : {}),
-      ...(topicId ? { topicId } : {}),
-      ...(subTopicId ? { subTopicId } : {}),
-      ...(subject ? { subject } : {}),
-      ...(topic ? { topic } : {}),
+    const filter = await buildQuestionPoolFilter({
+      subject,
+      topic,
+      moduleIds,
+      topicIds,
+      subTopicId,
       difficulty: level
-    }).lean();
+    });
+    const pool = await Question.find(filter).lean();
 
     if (pool.length < count) {
       return { error: `Not enough ${level} questions for the selected rules` };
@@ -94,6 +148,8 @@ export async function autoGenerateExam(req, res) {
     topic,
     moduleId,
     topicId,
+    moduleIds = [],
+    topicIds = [],
     subTopicId,
     easyCount = 0,
     mediumCount = 0,
@@ -103,17 +159,23 @@ export async function autoGenerateExam(req, res) {
     endDate = null
   } = req.body;
 
-  if (!name || !duration) {
-    return res.status(400).json({ message: "name and duration are required" });
+  if (!duration) {
+    return res.status(400).json({ message: "duration is required" });
+  }
+
+  if (!preview && !name) {
+    return res.status(400).json({ message: "name is required" });
   }
 
   const counts = { Easy: Number(easyCount), Medium: Number(mediumCount), Hard: Number(hardCount) };
+  const resolvedModuleIds = parseIdList(moduleIds.length ? moduleIds : moduleId);
+  const resolvedTopicIds = parseIdList(topicIds.length ? topicIds : topicId);
   const pick = await pickQuestionsByCounts({
     subject: module,
     topic,
     counts,
-    moduleId,
-    topicId,
+    moduleIds: resolvedModuleIds,
+    topicIds: resolvedTopicIds,
     subTopicId
   });
   if (pick.error) return res.status(400).json({ message: pick.error });
@@ -134,7 +196,13 @@ export async function autoGenerateExam(req, res) {
     id: uuidv4(),
     title: name,
     examName: name,
-    subject: module || (moduleId ? (await Module.findById(moduleId).lean())?.name : "General") || "General",
+    subject: module || (
+      resolvedModuleIds.length === 1
+        ? (await Module.findById(resolvedModuleIds[0]).lean())?.name
+        : resolvedModuleIds.length > 1
+          ? "Mixed Modules"
+          : "General"
+    ) || "General",
     durationMinutes: Number(duration),
     totalMarks,
     totalQuestions: questionIds.length,
@@ -142,7 +210,7 @@ export async function autoGenerateExam(req, res) {
     endDate,
     questionIds,
     published: true,
-    selectionRules: { subject: module, topic, moduleId, topicId, subTopicId, counts },
+    selectionRules: { subject: module, topic, moduleIds: resolvedModuleIds, topicIds: resolvedTopicIds, subTopicId, counts },
     createdAt: new Date().toISOString()
   };
 
